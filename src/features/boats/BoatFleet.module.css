@@ -2,11 +2,15 @@
  * Same imperative-transform-overlay pattern as DiscoveryIndicators.module.css:
  * .root never intercepts pointer events (the map underneath stays fully
  * interactive), each boat's own hit area opts back in individually.
+ *
+ * Above the touch joystick's zone (z-index 5, the bottom-left corner on a
+ * phone, see TouchControls.module.css) so a boat sailing through that corner
+ * still takes a tap; below the landmark badges (8) and the HUD.
  */
 .root {
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: 6;
   pointer-events: none;
 }
 
@@ -45,6 +49,19 @@
   padding: 0;
   cursor: pointer;
   pointer-events: auto;
+}
+
+/* On a touch screen the tap area reaches a little past the drawing, so a small or distant boat is easy to hit. */
+@media (pointer: coarse) {
+  .hitArea {
+    position: relative;
+  }
+
+  .hitArea::before {
+    content: '';
+    position: absolute;
+    inset: -25%;
+  }
 }
 
 .hitArea:focus-visible {

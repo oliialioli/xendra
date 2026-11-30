@@ -41,6 +41,9 @@ export type BoatFleetProps = {
 
 /** World-unit footprint a boat's bitmap renders at, before the map's own zoom -- see docs/BOATS.md for how to retune. */
 const BOAT_WORLD_SIZE = 72;
+/** A press on a boat that moves less than this and lasts less than this is a tap (see tapRef). */
+const TAP_MAX_TRAVEL_PX = 14;
+const TAP_MAX_MS = 700;
 /**
  * The river runs off the edges of the map in places (along the top above the
  * castle, and at the far left, right and bottom), where the camera can't
@@ -133,6 +136,16 @@ export function BoatFleet({ bus, boats, loaded, reducedMotion, suppressed, onBoa
   const rafRef = useRef<number | null>(null);
   const [selectedBoat, setSelectedBoat] = useState<Boat | null>(null);
   const [selectedRect, setSelectedRect] = useState<DOMRect | null>(null);
+  /**
+   * A finger's tap on a boat, followed by hand: the boat keeps sailing while
+   * the finger is down, and a plain click only fires if it's still under the
+   * finger when it lifts -- so a moving boat could swallow the tap. The press
+   * is held on the boat (pointer capture) and a short press that didn't
+   * travel opens it, wherever the boat has drifted to.
+   */
+  const tapRef = useRef<{ pointerId: number; x: number; y: number; at: number } | null>(null);
+  /** When a tap last opened a boat, so the click the browser sends after it doesn't open it again. */
+  const tapOpenedAtRef = useRef(0);
   const selectedBoatIdRef = useRef<string | null>(null);
 
   // When suppressed turns on (a panel/menu/intro opens over the map), the
@@ -428,9 +441,33 @@ export function BoatFleet({ bus, boats, loaded, reducedMotion, suppressed, onBoa
               <button
                 type="button"
                 className={styles.hitArea}
+                onPointerDown={(event) => {
+                  if (event.pointerType === 'mouse' || suppressed) return;
+                  tapRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp };
+                  try {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  } catch {
+                    // The pointer is already gone: the click below still opens it.
+                  }
+                }}
+                onPointerUp={(event) => {
+                  const tap = tapRef.current;
+                  tapRef.current = null;
+                  if (!tap || tap.pointerId !== event.pointerId || suppressed) return;
+                  const travelled = Math.hypot(event.clientX - tap.x, event.clientY - tap.y);
+                  if (travelled > TAP_MAX_TRAVEL_PX || event.timeStamp - tap.at > TAP_MAX_MS) return;
+                  tapOpenedAtRef.current = event.timeStamp;
+                  setSelectedRect(event.currentTarget.getBoundingClientRect());
+                  setSelectedBoat(boat);
+                }}
+                onPointerCancel={() => {
+                  tapRef.current = null;
+                }}
                 onClick={(event) => {
                   event.stopPropagation();
                   if (suppressed) return;
+                  // Already opened by the tap above.
+                  if (event.timeStamp - tapOpenedAtRef.current < 800) return;
                   setSelectedRect(event.currentTarget.getBoundingClientRect());
                   setSelectedBoat(boat);
                 }}
@@ -446,7 +483,7 @@ export function BoatFleet({ bus, boats, loaded, reducedMotion, suppressed, onBoa
 
       {/*
        * Rendered as a sibling of .root, not a child -- .root sets its own
-       * z-index (4, to sit between the map and the HUD/badges), which
+       * z-index (6, to sit between the map and the HUD/badges), which
        * creates a stacking context that would otherwise trap this card's
        * own z-index (--z-panel, meant to sit above everything) underneath
        * it, no matter how high --z-panel itself is set. Real pointer clicks
